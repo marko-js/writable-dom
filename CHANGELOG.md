@@ -1,5 +1,13 @@
 # writable-dom
 
+## 1.0.7
+
+### Patch Changes
+
+- [#19](https://github.com/marko-js/writable-dom/pull/19) [`aafd238`](https://github.com/marko-js/writable-dom/commit/aafd238fed9f70ca5bbb5b90803328a2a116e570) Thanks [@DylanPiercey](https://github.com/DylanPiercey)! - Fix inline scripts running before their closing tag when a chunk ends with end tag like text inside the script (eg `//</div>`), inline scripts never running when they are the last child of an element followed by more content, inline script and style text being copied twice, and text being rewritten (and styles reparsed) when it has not changed.
+
+- [#19](https://github.com/marko-js/writable-dom/pull/19) [`aafd238`](https://github.com/marko-js/writable-dom/commit/aafd238fed9f70ca5bbb5b90803328a2a116e570) Thanks [@DylanPiercey](https://github.com/DylanPiercey)! - Fix inline scripts in SVG (including ones with comments in their body), or in content the parser moves in front of a table it is misnested in, running before their closing tag when a chunk ends inside them.
+
 ## 1.0.6
 
 ### Patch Changes
