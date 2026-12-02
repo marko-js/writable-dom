@@ -143,6 +143,165 @@ it(
 );
 
 it(
+  "inline-scripts-end-tag-in-text",
+  fixture([
+    '<script>window.inlineScriptValues = []</script><script>inlineScriptValues.push("a"); //</div>',
+    (page) => page.evaluate(() => inlineScriptValues.push("write")),
+    '\ninlineScriptValues.push("b");</script>',
+    (page) => page.evaluate(() => inlineScriptValues.push("write")),
+    async (page) => {
+      // The script runs once, in full, during the write that closes it.
+      assert.deepStrictEqual(await page.evaluate(() => inlineScriptValues), [
+        "write",
+        "a",
+        "b",
+        "write",
+      ]);
+    },
+  ]),
+);
+
+it(
+  "inline-scripts-closed-by-parent-end-tag",
+  fixture([
+    '<div><script>window.inlineScriptValues = ["a"]</script></div>',
+    async (page) => {
+      // Runs before close, even though the chunk ends with the parent's end tag.
+      assert.deepStrictEqual(await page.evaluate(() => inlineScriptValues), [
+        "a",
+      ]);
+    },
+  ]),
+);
+
+it(
+  "inline-scripts-split-end-tag",
+  fixture([
+    '<script>window.inlineScriptValues = ["a"]</scr',
+    async (page) => {
+      // A partial end tag may still become text, so the script waits.
+      assert.strictEqual(
+        await page.evaluate(() => typeof inlineScriptValues),
+        "undefined",
+      );
+    },
+    "ipt>",
+    async (page) => {
+      assert.deepStrictEqual(await page.evaluate(() => inlineScriptValues), [
+        "a",
+      ]);
+    },
+  ]),
+);
+
+it(
+  "inline-scripts-split-at-start-tag",
+  fixture([
+    "<script>",
+    'window.inlineScriptValues = ["a"]',
+    async (page) => {
+      // The script has text but no end tag yet, so it waits.
+      assert.strictEqual(
+        await page.evaluate(() => typeof inlineScriptValues),
+        "undefined",
+      );
+    },
+    "</script>",
+    async (page) => {
+      assert.deepStrictEqual(await page.evaluate(() => inlineScriptValues), [
+        "a",
+      ]);
+    },
+  ]),
+);
+
+it(
+  "inline-scripts-text-ends-in-gt",
+  fixture([
+    '<script>window.inlineScriptValues = []</script><div><script><!--\ninlineScriptValues.push("a");\n//--></script></div>',
+    "<p>After Script.</p>",
+    async (page) => {
+      // Its text ends in `>`, so it waits for the content after its parent.
+      assert.deepStrictEqual(await page.evaluate(() => inlineScriptValues), [
+        "a",
+      ]);
+    },
+  ]),
+);
+
+it(
+  "inline-scripts-followed-by-parent-sibling",
+  fixture([
+    '<div><script>window.inlineScriptValues = ["a"]</script></div>After Script.',
+    " More.",
+    async (page) => {
+      // Runs even though the script has no next sibling of its own.
+      assert.deepStrictEqual(await page.evaluate(() => inlineScriptValues), [
+        "a",
+      ]);
+    },
+  ]),
+);
+
+it(
+  "inline-scripts-foster-parented",
+  fixture([
+    '<script>window.inlineScriptValues = []</script><table><div><script>inlineScriptValues.push("a");',
+    async (page) => {
+      // The div is moved in front of the table, so the table follows the
+      // script while it is still open.
+      assert.deepStrictEqual(await page.evaluate(() => inlineScriptValues), []);
+    },
+    'inlineScriptValues.push("b")</script></div></table>',
+    async (page) => {
+      assert.deepStrictEqual(await page.evaluate(() => inlineScriptValues), [
+        "a",
+        "b",
+      ]);
+    },
+  ]),
+);
+
+it(
+  "inline-scripts-svg",
+  fixture([
+    '<script>window.inlineScriptValues = []</script><svg><script>inlineScriptValues.push("a");',
+    async (page) => {
+      assert.deepStrictEqual(await page.evaluate(() => inlineScriptValues), []);
+    },
+    'inlineScriptValues.push("b")</script></svg>',
+    async (page) => {
+      assert.deepStrictEqual(await page.evaluate(() => inlineScriptValues), [
+        "a",
+        "b",
+      ]);
+    },
+  ]),
+);
+
+it(
+  "inline-scripts-svg-comment",
+  fixture([
+    '<script>window.inlineScriptValues = []</script><svg><script>inlineScriptValues.push("a");<!--c-->',
+    async (page) => {
+      // In SVG the comment is a node of its own, not part of the text.
+      assert.deepStrictEqual(await page.evaluate(() => inlineScriptValues), []);
+    },
+    "inlineScriptValues.push(",
+    async (page) => {
+      assert.deepStrictEqual(await page.evaluate(() => inlineScriptValues), []);
+    },
+    '"b")</script></svg>',
+    async (page) => {
+      assert.deepStrictEqual(await page.evaluate(() => inlineScriptValues), [
+        "a",
+        "b",
+      ]);
+    },
+  ]),
+);
+
+it(
   "inline-styles",
   fixture([
     "Embedded App. ",

@@ -57,17 +57,15 @@ export = function writableDOM(
   const walker = doc.createTreeWalker(root);
   const targetNodes = new WeakMap<Node, Node>([[root, target]]);
   const targetFragments = new WeakMap<ParentNode, DocumentFragment>();
-  const isIncomplete = (node: ParentNode) =>
-    !(resolve || node.nextSibling || /<\/\w+>$/.test(curChunk));
   let appendedTargets = new Set<ParentNode>();
   let scanNode: Node | null = null;
   let resolve: void | (() => void);
   let isBlocked = false;
-  let curChunk = "";
+  let endsInTag = false;
 
   return {
     write(chunk: string) {
-      curChunk = chunk;
+      endsInTag = chunk.endsWith(">");
       doc.write(chunk);
       walk();
     },
@@ -85,7 +83,8 @@ export = function writableDOM(
   };
 
   function walk(): void {
-    const startNode = walker.currentNode;
+    // Reused as scratch once the walk is past its start.
+    let startNode = walker.currentNode;
     let node: Node | null;
     if (isBlocked) {
       // If we are blocked, we walk ahead and preload
@@ -102,24 +101,38 @@ export = function writableDOM(
 
       walker.currentNode = startNode;
     } else {
-      if (startNode.nodeType === NodeType.TEXT_NODE) {
-        if (!isInlineScriptOrStyleTag((node = startNode.parentNode!))) {
-          (targetNodes.get(startNode) as Text).data = (startNode as Text).data;
-        } else if (!isIncomplete(node)) {
-          targetNodes
-            .get(node)!
-            .appendChild(owner.importNode(startNode, false));
-        }
+      if (
+        startNode.nodeType === NodeType.TEXT_NODE &&
+        (node = targetNodes.get(startNode)!) &&
+        (node as Text).data !== (startNode as Text).data
+      ) {
+        // Text the last walk ended on may have grown since.
+        (node as Text).data = (startNode as Text).data;
       }
 
       while ((node = walker.nextNode())) {
         const parentNode = node.parentNode!;
-        if (
-          node.nodeType === NodeType.TEXT_NODE &&
-          isInlineScriptOrStyleTag(parentNode) &&
-          isIncomplete(parentNode)
-        ) {
-          break;
+        // An inline script or style's children are held until it is complete:
+        // once the stream closes, the chunk ends in a tag its last text did not
+        // take (eg not `//</div>`), or the parser has added anything after it,
+        // other than the table a foster parented ancestor was moved in front
+        // of. Until then the walker parks on its element, so the next walk
+        // visits them again. In SVG, its children can include comments.
+        if (!resolve && isInlineScriptOrStyleTag(parentNode)) {
+          walker.currentNode = startNode = parentNode.lastChild!;
+          if (
+            !(
+              endsInTag &&
+              startNode.nodeType === NodeType.TEXT_NODE &&
+              !(startNode as Text).data.endsWith(">")
+            ) &&
+            (!walker.nextNode() ||
+              (walker.currentNode as Element).tagName === "TABLE")
+          ) {
+            walker.currentNode = parentNode;
+            break;
+          }
+          walker.currentNode = node;
         }
 
         const cloneParent = targetNodes.get(parentNode) as ParentNode;
@@ -250,7 +263,8 @@ function isInlineScriptOrStyleTag(
   node: ParentNode,
 ): node is HTMLScriptElement | HTMLStyleElement {
   return (
-    (node as Element).tagName === "STYLE" ||
-    ((node as Element).tagName === "SCRIPT" && !(node as HTMLScriptElement).src)
+    (node as Element).localName === "style" ||
+    ((node as Element).localName === "script" &&
+      !(node as HTMLScriptElement).src)
   );
 }
