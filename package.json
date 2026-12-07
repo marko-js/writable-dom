@@ -40,8 +40,8 @@
     "test:update": "npm test -- --update"
   },
   "devDependencies": {
-    "@changesets/changelog-github": "^0.5.1",
-    "@changesets/cli": "^2.29.5",
+    "@changesets/changelog-github": "^1.0.1",
+    "@changesets/cli": "^3.1.0",
     "@eslint/js": "^9.30.1",
     "@types/diff": "^8.0.0",
     "@types/diffable-html": "^5.0.2",
