@@ -1,9 +1,10 @@
 import assert from "assert";
 
-import fixture from "./fixture";
+import fixture, { getPage } from "./fixture";
 
 declare const scriptValues: unknown[];
 declare const inlineScriptValues: unknown[];
+declare const writableDOM: typeof import("../index");
 
 it("stream-text", fixture(["Hello", "World"]));
 
@@ -310,3 +311,78 @@ it(
     " After Styles.",
   ]),
 );
+
+it(
+  "script-types",
+  fixture([
+    `Embedded App.
+<script>window.inlineScriptValues = []</script>
+<script src="/external.js?value=data" type="text/plain"></script>
+<script>inlineScriptValues.push(window.scriptValues);</script>
+<script src="/external.js?value=a" type="Application/JavaScript"></script>
+<script>inlineScriptValues.push(scriptValues.at(-1));</script>
+<script src="/external.js?value=b" language="javascript"></script>
+<script>inlineScriptValues.push(scriptValues.at(-1));</script>
+<script src="/external.js?value=data" type="text/plain"></script>
+<script src="/external.js?value=module" type="MODULE"></script>
+After blocking.`,
+    async (page) => {
+      const values = await page.evaluate(() => ({
+        inlineScriptValues,
+        scriptValues,
+        requests: performance
+          .getEntriesByType("resource")
+          .map(({ name }) => new URL(name).searchParams.get("value")),
+      }));
+
+      // Only the scripts with a JavaScript type block.
+      assert.deepStrictEqual(values.inlineScriptValues, [undefined, "a", "b"]);
+      assert.deepStrictEqual(values.scriptValues, ["a", "b", "module"]);
+      // Data blocks are not preloaded either.
+      assert.ok(!values.requests.includes("data"), "should not load data");
+      assert.match(
+        await page.evaluate(() => document.body.innerText),
+        /After blocking\./,
+      );
+    },
+  ]),
+);
+
+it(
+  "blocking-scripts-removed",
+  fixture([
+    `Embedded App.
+<script>addEventListener("error", (e) => e.target.localName === "script" && e.target.remove(), true)</script>
+<script src="/remove.js?value=a"></script>
+<script src="/missing"></script>
+<div><script src="/remove.js?value=b"></script>In parent.</div>
+After blocking.`,
+    async (page) => {
+      assert.deepStrictEqual(await page.evaluate(() => scriptValues), [
+        "a",
+        "b",
+      ]);
+      assert.match(
+        await page.evaluate(() => document.body.innerText),
+        /In parent\.\s+After blocking\./,
+      );
+    },
+  ]),
+);
+
+it("abort-while-blocked", async () => {
+  const page = getPage();
+  const html = await page.evaluate(async () => {
+    const writer = writableDOM(document.body);
+    writer.write('Before.<script src="/external.js?value=a"></script>After.');
+    const script = document.querySelector<HTMLScriptElement>("body script")!;
+    const loaded = new Promise((resolve) =>
+      script.addEventListener("load", resolve),
+    );
+    writer.abort(new Error("aborted"));
+    await loaded;
+    return document.body.innerText;
+  });
+
+  assert.equal(html.trim(), "Before.");
+});

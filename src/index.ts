@@ -71,7 +71,9 @@ export = function writableDOM(
     },
     abort() {
       if (isBlocked) {
-        (targetNodes.get(walker.currentNode) as Element).remove();
+        const clone = targetNodes.get(walker.currentNode) as HTMLElement;
+        clone.onload = clone.onerror = null;
+        clone.remove();
       }
     },
     close() {
@@ -153,8 +155,9 @@ export = function writableDOM(
           isBlocked = true;
           clone.onload = clone.onerror = () => {
             isBlocked = false;
-            // Continue the normal content injecting walk.
-            if (clone.parentNode) walk();
+            // Continue the normal content injecting walk, even if the clone is
+            // gone by now (eg it ran `document.currentScript.remove()`).
+            walk();
           };
         }
 
@@ -193,9 +196,9 @@ function isBlocking(node: any): node is HTMLElement {
     (node.blocking === "render" ||
       (node.tagName === "SCRIPT" &&
         node.src &&
+        isClassicScript(node) &&
         !(
           node.noModule ||
-          node.type === "module" ||
           node.hasAttribute("async") ||
           node.hasAttribute("defer")
         )) ||
@@ -210,14 +213,17 @@ function getPreloadLink(node: any, owner: Document) {
   if (node.nodeType === NodeType.ELEMENT_NODE) {
     switch (node.tagName) {
       case "SCRIPT":
-        if (node.src && !node.noModule) {
-          link = owner.createElement("link");
-          link.href = node.src;
-          if (node.getAttribute("type") === "module") {
-            link.rel = "modulepreload";
-          } else {
-            link.rel = "preload";
-            link.as = "script";
+        if (node.src) {
+          const isModule = node.type.toLowerCase() === "module";
+          if (isModule || (isClassicScript(node) && !node.noModule)) {
+            link = owner.createElement("link");
+            link.href = node.src;
+            if (isModule) {
+              link.rel = "modulepreload";
+            } else {
+              link.rel = "preload";
+              link.as = "script";
+            }
           }
         }
         break;
@@ -257,6 +263,23 @@ function getPreloadLink(node: any, owner: Document) {
   }
 
   return link;
+}
+
+/**
+ * Matches scripts without a type, or with any of the JavaScript mime types.
+ * Anything else is a module, an import map, speculation rules, or a data block
+ * (eg `text/plain`), which browsers neither run nor fire a load event for.
+ */
+function isClassicScript(node: HTMLScriptElement) {
+  const type =
+    node.getAttribute("type") ??
+    `text/${node.getAttribute("language") || "javascript"}`;
+  return (
+    !type ||
+    /^\s*((text|application)\/(x-)?(java|ecma)script|text\/(javascript1\.[0-5]|jscript|livescript))\s*$/i.test(
+      type,
+    )
+  );
 }
 
 function isInlineScriptOrStyleTag(
