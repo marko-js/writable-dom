@@ -22,6 +22,8 @@ let page: playwright.Page;
 let browser: playwright.Browser | undefined;
 let changes: string[] = [];
 
+export const getPage = () => page;
+
 export default (step?: Step[] | Step) => {
   const steps = step ? (Array.isArray(step) ? step : [step]) : [];
   return async function () {
@@ -106,6 +108,17 @@ before(async () => {
               });
             }
           }).toString()})()</script></head>`,
+        );
+      },
+    ],
+    [
+      /\/remove\.js$/,
+      (url, res) => {
+        res.setHeader("Content-Type", "application/javascript");
+        res.end(
+          `(window.scriptValues || (window.scriptValues = [])).push(${JSON.stringify(
+            url.searchParams.get("value"),
+          )});document.currentScript.remove();`,
         );
       },
     ],
