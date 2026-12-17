@@ -214,7 +214,7 @@ function getPreloadLink(node: any, owner: Document) {
     switch (node.tagName) {
       case "SCRIPT":
         if (node.src) {
-          const isModule = /^\s*module\s*$/i.test(node.type);
+          const isModule = node.type.toLowerCase() === "module";
           if (isModule || (isClassicScript(node) && !node.noModule)) {
             link = owner.createElement("link");
             link.href = node.src;
