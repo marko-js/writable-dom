@@ -110,8 +110,24 @@ before(async () => {
       },
     ],
     [
-      /\.js$/,
+      /\/module\.js$/,
       (url, res) => {
+        res.setHeader("Content-Type", "application/javascript");
+        res.end(
+          `import ${JSON.stringify(
+            url.searchParams.get("import"),
+          )};scriptValues.push("module");`,
+        );
+      },
+    ],
+    [
+      /\.js$/,
+      async (url, res) => {
+        // Lets the requests after this one finish first.
+        if (url.searchParams.has("slow")) {
+          await new Promise((resolve) => setTimeout(resolve, 2000));
+        }
+
         res.setHeader("Content-Type", "application/javascript");
         res.end(
           `(window.scriptValues || (window.scriptValues = [])).push(${JSON.stringify(

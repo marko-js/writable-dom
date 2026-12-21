@@ -59,6 +59,7 @@ export = function writableDOM(
   const targetFragments = new WeakMap<ParentNode, DocumentFragment>();
   let appendedTargets = new Set<ParentNode>();
   let scanNode: Node | null = null;
+  let importMap: Node | null = null;
   let resolve: void | (() => void);
   let isBlocked = false;
   let endsInTag = false;
@@ -93,7 +94,17 @@ export = function writableDOM(
 
       while ((node = walker.nextNode())) {
         const link = getPreloadLink((scanNode = node), owner);
-        if (link) {
+        if (isImportMap(node)) importMap = node;
+        // Preloading a module also resolves its imports, which fails for good
+        // if they need an import map that has not been written yet.
+        if (
+          link &&
+          !(
+            link.rel === "modulepreload" &&
+            importMap &&
+            !targetNodes.has(importMap)
+          )
+        ) {
           link.onload = link.onerror = () => target.removeChild(link);
           target.insertBefore(link, nextSibling);
         }
@@ -257,6 +268,10 @@ function getPreloadLink(node: any, owner: Document) {
   }
 
   return link;
+}
+
+function isImportMap(node: any) {
+  return node.tagName === "SCRIPT" && node.type.toLowerCase() === "importmap";
 }
 
 function isInlineScriptOrStyleTag(
