@@ -310,3 +310,26 @@ it(
     " After Styles.",
   ]),
 );
+
+it(
+  "import-map-while-blocked",
+  fixture([
+    `Embedded App.
+<script src="/external.js?value=a&slow"></script>
+<script type="importmap">{ "imports": { "mapped": "/external.js?value=mapped" } }</script>
+<script src="/module.js?import=mapped" type="module"></script>`,
+    `<script src="/external.js?value=b"></script>
+<script src="/external.js?value=c" type="module"></script>
+After blocking.`,
+    async (page) => {
+      // The module fails if it is preloaded before the import map is added.
+      assert.deepStrictEqual(await page.evaluate(() => scriptValues), [
+        "a",
+        "mapped",
+        "module",
+        "b",
+        "c",
+      ]);
+    },
+  ]),
+);
